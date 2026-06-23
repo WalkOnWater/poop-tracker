@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>每日排便记录</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #e0f7fa 0%, #f3e5f5 100%);
+            min-height: 100vh;
+            display: flex; flex-direction: column; align-items: center;
+            padding: 20px; overflow-x: hidden;
+        }
+        h1 { font-size: 1.5rem; color: #5d4037; margin-bottom: 8px; }
+        .subtitle { font-size: 0.85rem; color: #8d6e63; margin-bottom: 20px; }
+        .date-display { font-size: 0.8rem; color: #8d6e63; margin-bottom: 5px; }
+
+        .stool-grid {
+            display: flex; flex-wrap: wrap; justify-content: center;
+            gap: 10px; max-width: 500px; width: 100%; margin-bottom: 30px;
+        }
+        .stool-item {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 10px 6px; border-radius: 12px; background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            user-select: none; width: calc(25% - 10px); min-width: 70px;
+        }
+        .stool-item:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .stool-item:active { transform: scale(0.95); }
+        .stool-item .icon { font-size: 2rem; margin-bottom: 6px; line-height: 1; }
+        .stool-item .desc { font-size: 0.7rem; color: #666; text-align: center; line-height: 1.3; white-space: nowrap; }
+
+        /* 马桶整体 - 带3D透视 */
+        .toilet-scene {
+            position: relative;
+            width: 180px; height: 260px;
+            margin-bottom: 20px;
+            perspective: 500px;
+        }
+
+        /* 马桶主体 */
+        .toilet-body {
+            position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 150px; height: 180px;
+        }
+
+        /* 底座 */
+        .toilet-pedestal {
+            position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 100px; height: 40px;
+            background: linear-gradient(180deg, #f0f0f0, #d8d8d8);
+            border-radius: 8px 8px 12px 12px;
+            border: 1px solid #ccc;
+        }
+
+        /* 马桶碗 */
+        .toilet-bowl {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            width: 140px; height: 150px;
+            background: linear-gradient(180deg, #fcfcfc 0%, #f0f0f0 40%, #e4e4e4 100%);
+            border-radius: 50% 50% 45% 45%;
+            border: 1.5px solid #d5d5d5;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.1), inset 0 2px 3px rgba(255,255,255,0.8);
+        }
+
+        /* 坐圈 */
+        .toilet-seat {
+            position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+            width: 125px; height: 120px;
+            border-radius: 50% 50% 45% 45%;
+            border: 10px solid #eee;
+            box-shadow: inset 0 2px 6px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05);
+            background: transparent;
+        }
+
+        /* 内部水面 */
+        .toilet-water {
+            position: absolute; top: 30px; left: 50%; transform: translateX(-50%);
+            width: 90px; height: 80px;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at 50% 40%, #e1f5fe, #4fc3f7 60%, #0288d1);
+            box-shadow: inset 0 3px 8px rgba(0,0,0,0.2);
+            transition: opacity 0.3s;
+        }
+
+        .toilet-water::after {
+            content: '';
+            position: absolute; top: 15%; left: 20%; width: 35%; height: 25%;
+            background: rgba(255,255,255,0.3);
+            border-radius: 50%; filter: blur(2px);
+        }
+
+        .toilet-water.hidden { opacity: 0; }
+
+        /* 水箱 */
+        .toilet-tank {
+            position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+            width: 110px; height: 80px;
+            background: linear-gradient(180deg, #f8f8f8, #e8e8e8);
+            border-radius: 6px 6px 2px 2px;
+            border: 1.5px solid #d5d5d5;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.08);
+        }
+
+        .toilet-tank::after {
+            content: '';
+            position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+            width: 30px; height: 12px;
+            background: linear-gradient(180deg, #ccc, #aaa);
+            border-radius: 6px 6px 3px 3px;
+            border: 1px solid #999;
+        }
+
+        /* 翻盖 - 关键部分 */
+        .toilet-lid-hinge {
+            position: absolute; top: 75px; left: 50%; transform: translateX(-50%);
+            width: 125px; height: 0;
+            transform-style: preserve-3d;
+        }
+
+        .toilet-lid {
+            position: absolute; top: 0; left: 0;
+            width: 125px; height: 120px;
+            transform-origin: top center;
+            transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: rotateX(-85deg);
+            backface-visibility: visible;
+        }
+
+        .toilet-lid.closed {
+            transform: rotateX(0deg);
+        }
+
+        .toilet-lid-face {
+            width: 100%; height: 100%;
+            background: linear-gradient(180deg, #ffffff 0%, #f5f5f5 50%, #e8e8e8 100%);
+            border-radius: 50% 50% 45% 45%;
+            border: 1.5px solid #d5d5d5;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        .toilet-lid-face::after {
+            content: '';
+            width: 80px; height: 75px;
+            border-radius: 50%;
+            border: 1px solid #e8e8e8;
+            background: linear-gradient(180deg, rgba(255,255,255,0.6), rgba(240,240,240,0.3));
+        }
+
+        /* 动画相关 */
+        .flying-poop {
+            position: fixed; font-size: 2.2rem; pointer-events: none;
+            z-index: 1000; opacity: 0; will-change: transform, left, top;
+        }
+
+        .splash-zone {
+            position: absolute; top: 120px; left: 50%; transform: translateX(-50%);
+            font-size: 1.8rem; opacity: 0; pointer-events: none; z-index: 15;
+        }
+        .splash-zone.animate { animation: splashAnim 0.5s ease-out forwards; }
+        @keyframes splashAnim {
+            0% { opacity: 0; transform: translateX(-50%) scale(0.3); }
+            40% { opacity: 1; transform: translateX(-50%) scale(1.3); }
+            100% { opacity: 0; transform: translateX(-50%) scale(1.6) translateY(-12px); }
+        }
+
+        .flush-swirl {
+            position: absolute; top: 110px; left: 50%;
+            width: 70px; height: 70px;
+            transform: translateX(-50%); border-radius: 50%;
+            opacity: 0; pointer-events: none; z-index: 14;
+            background: conic-gradient(from 0deg, rgba(79,195,247,0.6), transparent 30%, rgba(79,195,247,0.4), transparent 60%, rgba(79,195,247,0.6));
+        }
+        .flush-swirl.animate { animation: swirlAnim 1.2s ease-out forwards; }
+        @keyframes swirlAnim {
+            0% { opacity: 0; transform: translateX(-50%) rotate(0deg) scale(0.5); }
+            15% { opacity: 1; }
+            100% { opacity: 0; transform: translateX(-50%) rotate(1080deg) scale(0.05); }
+        }
+
+        .status-text { font-size: 0.9rem; color: #5d4037; text-align: center; min-height: 24px; }
+        .reset-hint { font-size: 0.75rem; color: #999; margin-top: 8px; }
+
+        /* 日历图标 */
+        .calendar-btn {
+            position: fixed; top: 16px; right: 16px;
+            width: 42px; height: 42px;
+            background: white; border: none; border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+            cursor: pointer; font-size: 1.4rem; line-height: 42px; text-align: center;
+            transition: transform 0.2s, box-shadow 0.2s;
+            z-index: 100;
+        }
+        .calendar-btn:hover { transform: scale(1.08); box-shadow: 0 4px 14px rgba(0,0,0,0.18); }
+        .calendar-btn:active { transform: scale(0.95); }
+
+        /* 日历弹窗 */
+        .calendar-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.35);
+            z-index: 200; display: none; align-items: center; justify-content: center;
+            animation: fadeIn 0.2s ease;
+        }
+        .calendar-overlay.show { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .calendar-modal {
+            background: white; border-radius: 16px; padding: 20px;
+            width: 340px; max-width: 92vw; max-height: 85vh; overflow-y: auto;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            animation: slideUp 0.3s ease;
+        }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .calendar-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 14px;
+        }
+        .calendar-header .month-title { font-size: 1rem; font-weight: 600; color: #5d4037; }
+        .calendar-header button {
+            background: none; border: none; font-size: 1.2rem; cursor: pointer;
+            color: #8d6e63; padding: 4px 10px; border-radius: 6px;
+        }
+        .calendar-header button:hover { background: #f5f5f5; }
+
+        .calendar-weekdays {
+            display: grid; grid-template-columns: repeat(7, 1fr);
+            text-align: center; font-size: 0.7rem; color: #999; margin-bottom: 6px;
+        }
+
+        .calendar-days {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+        }
+
+        .calendar-day {
+            height: 42px; display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            border-radius: 8px; font-size: 0.75rem; color: #555; position: relative;
+            overflow: hidden;
+        }
+        .calendar-day.today { border: 2px solid #e53935; }
+        .calendar-day.other-month { color: #ccc; }
+        .calendar-day .day-icon { font-size: 0.7rem; line-height: 1; margin-top: 2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+        .calendar-day .day-num { line-height: 1; }
+
+        .calendar-legend {
+            margin-top: 16px; padding-top: 14px;
+            border-top: 1px solid #eee;
+        }
+        .calendar-legend h4 { font-size: 0.8rem; color: #8d6e63; margin-bottom: 8px; }
+        .legend-list {
+            display: flex; flex-wrap: wrap; gap: 6px 14px;
+        }
+        .legend-item {
+            font-size: 0.72rem; color: #666; display: flex; align-items: center; gap: 3px;
+        }
+        .legend-item .li-icon { font-size: 1rem; }
+
+        /* 橡皮擦弹框 */
+        .eraser-popup {
+            position: absolute;
+            background: white; border-radius: 10px; padding: 8px 10px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+            z-index: 300; display: none;
+            animation: popIn 0.2s ease;
+        }
+        .eraser-popup.show { display: block; }
+        @keyframes popIn { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .eraser-popup .eraser-title {
+            font-size: 0.7rem; color: #888; margin-bottom: 6px; text-align: center;
+        }
+        .eraser-popup .eraser-records {
+            display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; margin-bottom: 8px;
+        }
+        .eraser-popup .eraser-record-item {
+            font-size: 1rem; background: #f5f5f5; border-radius: 6px;
+            width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+        }
+        .eraser-popup .eraser-btn {
+            display: flex; align-items: center; justify-content: center; gap: 4px;
+            width: 100%; padding: 6px; border: none; border-radius: 8px;
+            background: #ffebee; color: #c62828; font-size: 0.75rem;
+            cursor: pointer; transition: background 0.2s;
+        }
+        .eraser-popup .eraser-btn:hover { background: #ffcdd2; }
+        .eraser-popup .eraser-btn .eraser-icon { font-size: 1rem; }
+
+        .calendar-day.has-record { cursor: pointer; }
+        .calendar-day.has-record:hover { background: #f5f5f5; }
+
+        @media (max-width: 380px) { .stool-item { width: calc(33.33% - 10px); } }
+    </style>
+</head>
+<body>
+<button class="calendar-btn" onclick="toggleCalendar()">📅</button>
+
+<!-- 日历弹窗 -->
+<div class="calendar-overlay" id="calendarOverlay" onclick="closeCalendar(event)">
+    <div class="calendar-modal" onclick="event.stopPropagation()">
+        <div class="calendar-header">
+            <button onclick="changeMonth(-1)">‹</button>
+            <span class="month-title" id="calMonthTitle"></span>
+            <button onclick="changeMonth(1)">›</button>
+        </div>
+        <div class="calendar-weekdays">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div class="calendar-days" id="calDays"></div>
+        <div class="calendar-legend">
+            <h4>图标说明</h4>
+            <div class="legend-list" id="legendList"></div>
+        </div>
+    </div>
+</div>
+
+<h1>💩 每日排便记录</h1>
+<p class="date-display" id="dateDisplay"></p>
+<p class="subtitle">布里斯托大便分类法 - 选择今日类型</p>
+
+<div class="stool-grid">
+    <div class="stool-item" data-type="1" onclick="selectType(this)"><span class="icon">🥜</span><span class="desc">坚果颗粒状</span></div>
+    <div class="stool-item" data-type="2" onclick="selectType(this)"><span class="icon">🌰</span><span class="desc">板栗串状</span></div>
+    <div class="stool-item" data-type="3" onclick="selectType(this)"><span class="icon">🌽</span><span class="desc">玉米粗糙条</span></div>
+    <div class="stool-item" data-type="4" onclick="selectType(this)"><span class="icon">🍌</span><span class="desc">香蕉光滑条</span></div>
+    <div class="stool-item" data-type="5" onclick="selectType(this)"><span class="icon">🍇</span><span class="desc">葡萄软团</span></div>
+    <div class="stool-item" data-type="6" onclick="selectType(this)"><span class="icon">🍛</span><span class="desc">咖喱糊状</span></div>
+    <div class="stool-item" data-type="7" onclick="selectType(this)"><span class="icon">🥤</span><span class="desc">液体喷射</span></div>
+</div>
+
+<div class="toilet-scene" id="toiletScene">
+    <!-- 水箱 -->
+    <div class="toilet-tank"></div>
+    <!-- 马桶碗 -->
+    <div class="toilet-body">
+        <div class="toilet-bowl">
+            <div class="toilet-seat"></div>
+            <div class="toilet-water" id="toiletWater"></div>
+        </div>
+        <div class="toilet-pedestal"></div>
+    </div>
+    <!-- 翻盖铰链点 -->
+    <div class="toilet-lid-hinge">
+        <div class="toilet-lid" id="toiletLid">
+            <div class="toilet-lid-face"></div>
+        </div>
+    </div>
+    <span class="splash-zone" id="splash">💦</span>
+    <div class="flush-swirl" id="flushSwirl"></div>
+</div>
+
+<p class="status-text" id="statusText">马桶已打开，请选择排便类型</p>
+<p class="reset-hint" id="resetHint" style="display:none">可继续选择记录多次，日历中可擦除</p>
+
+<script>
+    const STORAGE_KEY = 'poop_tracker_record';
+    let isAnimating = false;
+    const STOOL_ICONS = ['🥜','🌰','🌽','🍌','🍇','🍛','🥤'];
+    const STOOL_NAMES = ['坚果颗粒状','板栗串状','玉米粗糙条','香蕉光滑条','葡萄软团','咖喱糊状','液体喷射'];
+
+    function getTodayKey() {
+        const n = new Date();
+        return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+    }
+    function getLocalDate() {
+        return new Date().toLocaleDateString('zh-CN', { year:'numeric', month:'long', day:'numeric', weekday:'long' });
+    }
+    function getRecord() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}'); } catch { return {}; } }
+
+    function saveRecord(type) {
+        const r = getRecord();
+        const key = getTodayKey();
+        if (!r[key]) r[key] = [];
+        if (!Array.isArray(r[key])) r[key] = [r[key]];
+        r[key].push({ type, time: new Date().toISOString() });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+    }
+
+    function getDayRecords(key) {
+        const r = getRecord();
+        if (!r[key]) return [];
+        if (!Array.isArray(r[key])) return [r[key]];
+        return r[key];
+    }
+
+    function clearDayRecord(key) {
+        const r = getRecord();
+        delete r[key];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(r));
+    }
+
+    function hasTodayRecord() {
+        return getDayRecords(getTodayKey()).length > 0;
+    }
+
+    function setLidState(open) {
+        const lid = document.getElementById('toiletLid');
+        const water = document.getElementById('toiletWater');
+        if (open) {
+            lid.classList.remove('closed');
+            water.classList.remove('hidden');
+        } else {
+            lid.classList.add('closed');
+            setTimeout(() => water.classList.add('hidden'), 400);
+        }
+    }
+
+    function getToiletTarget() {
+        const scene = document.getElementById('toiletScene');
+        const rect = scene.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.52 };
+    }
+
+    function animateFlight(startEl, type, onDone) {
+        const rect = startEl.getBoundingClientRect();
+        const sx = rect.left + rect.width / 2;
+        const sy = rect.top + rect.height / 2;
+        const target = getToiletTarget();
+        const ex = target.x;
+        const ey = target.y;
+
+        const flyEl = document.createElement('div');
+        flyEl.className = 'flying-poop';
+        flyEl.textContent = STOOL_ICONS[type - 1];
+        document.body.appendChild(flyEl);
+        flyEl.style.opacity = '1';
+
+        const duration = 1250;
+        const peakY = Math.min(sy, ey) - 140;
+        const peakT = 0.38;
+        let startTime = null;
+
+        function step(ts) {
+            if (!startTime) startTime = ts;
+            const t = Math.min((ts - startTime) / duration, 1);
+
+            const px = sx + (ex - sx) * t;
+
+            const L0 = ((t - peakT) * (t - 1)) / ((0 - peakT) * (0 - 1));
+            const L1 = ((t - 0) * (t - 1)) / ((peakT - 0) * (peakT - 1));
+            const L2 = ((t - 0) * (t - peakT)) / ((1 - 0) * (1 - peakT));
+            const py = sy * L0 + peakY * L1 + ey * L2;
+
+            const rotation = t * 400;
+            const scale = 1 + 0.18 * Math.sin(t * Math.PI);
+
+            flyEl.style.left = (px - 16) + 'px';
+            flyEl.style.top = (py - 16) + 'px';
+            flyEl.style.transform = `rotate(${rotation}deg) scale(${scale})`;
+
+            if (t > 0.88) flyEl.style.opacity = String((1 - t) / 0.12);
+
+            if (t < 1) requestAnimationFrame(step);
+            else { flyEl.remove(); onDone(); }
+        }
+        requestAnimationFrame(step);
+    }
+
+    function selectType(el) {
+        if (isAnimating) return;
+        const type = el.dataset.type;
+        // 马桶如果关着先打开
+        if (hasTodayRecord()) {
+            setLidState(true);
+            document.getElementById('statusText').textContent = '马桶已打开...';
+            document.getElementById('resetHint').style.display = 'none';
+            setTimeout(() => startAnimation(el, type), 700);
+        } else {
+            startAnimation(el, type);
+        }
+    }
+
+    function startAnimation(el, type) {
+        isAnimating = true;
+        const splash = document.getElementById('splash');
+        const flushSwirl = document.getElementById('flushSwirl');
+        const statusText = document.getElementById('statusText');
+        const resetHint = document.getElementById('resetHint');
+
+        splash.className = 'splash-zone';
+        flushSwirl.className = 'flush-swirl';
+        statusText.textContent = `${STOOL_NAMES[type-1]} 飞向马桶...`;
+
+        animateFlight(el, type, () => {
+            splash.classList.add('animate');
+            statusText.textContent = '💦 扑通！';
+
+            setTimeout(() => {
+                flushSwirl.classList.add('animate');
+                statusText.textContent = '🌀 冲水中...';
+            }, 500);
+
+            setTimeout(() => {
+                setLidState(false);
+                saveRecord(type);
+                const records = getDayRecords(getTodayKey());
+                const icons = records.map(r => STOOL_ICONS[r.type - 1]).join('');
+                statusText.textContent = `今日已记录 ${icons}，马桶已关闭`;
+                resetHint.style.display = 'block';
+                isAnimating = false;
+            }, 1800);
+        });
+    }
+
+    // 日历相关
+    let calYear, calMonth;
+    let eraserPopup = null;
+
+    function toggleCalendar() {
+        const overlay = document.getElementById('calendarOverlay');
+        if (overlay.classList.contains('show')) {
+            overlay.classList.remove('show');
+            closeEraserPopup();
+        } else {
+            const now = new Date();
+            calYear = now.getFullYear();
+            calMonth = now.getMonth();
+            renderCalendar();
+            overlay.classList.add('show');
+        }
+    }
+
+    function closeCalendar(e) {
+        if (e.target === e.currentTarget) {
+            document.getElementById('calendarOverlay').classList.remove('show');
+            closeEraserPopup();
+        }
+    }
+
+    function changeMonth(delta) {
+        calMonth += delta;
+        if (calMonth > 11) { calMonth = 0; calYear++; }
+        if (calMonth < 0) { calMonth = 11; calYear--; }
+        closeEraserPopup();
+        renderCalendar();
+    }
+
+    function closeEraserPopup() {
+        if (eraserPopup) { eraserPopup.remove(); eraserPopup = null; }
+    }
+
+    function showEraserPopup(dayEl, dateKey) {
+        closeEraserPopup();
+        const records = getDayRecords(dateKey);
+        if (records.length === 0) return;
+
+        const popup = document.createElement('div');
+        popup.className = 'eraser-popup show';
+
+        const iconsHtml = records.map(r =>
+            `<span class="eraser-record-item">${STOOL_ICONS[r.type - 1]}</span>`
+        ).join('');
+
+        popup.innerHTML = `
+            <div class="eraser-title">${dateKey} 的记录</div>
+            <div class="eraser-records">${iconsHtml}</div>
+            <button class="eraser-btn" onclick="eraseRecord('${dateKey}')">
+                <span class="eraser-icon">🧽</span> 擦除全部记录
+            </button>
+        `;
+
+        const modal = dayEl.closest('.calendar-modal');
+        modal.style.position = 'relative';
+        const dayRect = dayEl.getBoundingClientRect();
+        const modalRect = modal.getBoundingClientRect();
+        popup.style.left = (dayRect.left - modalRect.left + dayRect.width / 2 - 70) + 'px';
+        popup.style.top = (dayRect.top - modalRect.top + dayRect.height + 4) + 'px';
+
+        modal.appendChild(popup);
+        eraserPopup = popup;
+
+        setTimeout(() => {
+            function outsideClick(e) {
+                if (!popup.contains(e.target) && e.target !== dayEl && !dayEl.contains(e.target)) {
+                    closeEraserPopup();
+                    document.removeEventListener('click', outsideClick);
+                }
+            }
+            document.addEventListener('click', outsideClick);
+        }, 10);
+    }
+
+    function eraseRecord(dateKey) {
+        clearDayRecord(dateKey);
+        closeEraserPopup();
+        renderCalendar();
+        // 如果擦除的是今天，重新打开马桶
+        if (dateKey === getTodayKey()) {
+            setLidState(true);
+            document.getElementById('statusText').textContent = '马桶已打开，请选择排便类型';
+            document.getElementById('resetHint').style.display = 'none';
+        }
+    }
+
+    function renderCalendar() {
+        const titleEl = document.getElementById('calMonthTitle');
+        titleEl.textContent = `${calYear}年${calMonth + 1}月`;
+
+        const daysEl = document.getElementById('calDays');
+        daysEl.innerHTML = '';
+
+        const record = getRecord();
+        const today = new Date();
+        const firstDay = new Date(calYear, calMonth, 1).getDay();
+        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+        const daysInPrev = new Date(calYear, calMonth, 0).getDate();
+
+        for (let i = firstDay - 1; i >= 0; i--) {
+            const d = daysInPrev - i;
+            const div = document.createElement('div');
+            div.className = 'calendar-day other-month';
+            div.innerHTML = `<span class="day-num">${d}</span>`;
+            daysEl.appendChild(div);
+        }
+
+        for (let d = 1; d <= daysInMonth; d++) {
+            const key = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const isToday = (calYear === today.getFullYear() && calMonth === today.getMonth() && d === today.getDate());
+            const div = document.createElement('div');
+
+            let records = record[key];
+            if (records && !Array.isArray(records)) records = [records];
+            const hasRecord = records && records.length > 0;
+
+            div.className = 'calendar-day' + (isToday ? ' today' : '') + (hasRecord ? ' has-record' : '');
+
+            let iconHtml = '';
+            if (hasRecord) {
+                const maxShow = 3;
+                const icons = records.slice(0, maxShow).map(r => STOOL_ICONS[(r.type || 1) - 1]).join('');
+                const extra = records.length > maxShow ? `+${records.length - maxShow}` : '';
+                iconHtml = `<span class="day-icon">${icons}${extra}</span>`;
+                div.onclick = function(e) { e.stopPropagation(); showEraserPopup(div, key); };
+            }
+            div.innerHTML = `<span class="day-num">${d}</span>${iconHtml}`;
+            daysEl.appendChild(div);
+        }
+
+        const totalCells = firstDay + daysInMonth;
+        const remaining = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+        for (let i = 1; i <= remaining; i++) {
+            const div = document.createElement('div');
+            div.className = 'calendar-day other-month';
+            div.innerHTML = `<span class="day-num">${i}</span>`;
+            daysEl.appendChild(div);
+        }
+
+        const legendEl = document.getElementById('legendList');
+        legendEl.innerHTML = STOOL_ICONS.map((icon, i) =>
+            `<span class="legend-item"><span class="li-icon">${icon}</span>${STOOL_NAMES[i]}</span>`
+        ).join('');
+    }
+
+    function init() {
+        document.getElementById('dateDisplay').textContent = getLocalDate();
+        const records = getDayRecords(getTodayKey());
+        if (records.length > 0) {
+            setLidState(false);
+            const icons = records.map(r => STOOL_ICONS[r.type - 1]).join('');
+            document.getElementById('statusText').textContent = `今日已记录 ${icons}，马桶已关闭`;
+            document.getElementById('resetHint').style.display = 'block';
+        } else {
+            setLidState(true);
+            document.getElementById('statusText').textContent = '马桶已打开，请选择排便类型';
+        }
+    }
+
+    function checkMidnight() {
+        const now = new Date();
+        if (now.getHours() === 0 && now.getMinutes() === 0) {
+            if (getDayRecords(getTodayKey()).length === 0) {
+                setLidState(true);
+                document.getElementById('statusText').textContent = '新的一天，马桶已打开';
+                document.getElementById('resetHint').style.display = 'none';
+                document.getElementById('dateDisplay').textContent = getLocalDate();
+            }
+        }
+    }
+    init();
+    setInterval(checkMidnight, 30000);
+</script>
+</body>
+</html>
